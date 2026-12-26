@@ -88,28 +88,45 @@ const linha = (d, comCategoria = true) => {
   const i = CATS.findIndex(c => c.id === d.cat);
   const dia = d.data ? diaCurto(d.data) : `próxima a ${diaCurto(proximaData(d))}`;
   return `<li><button class="linha" data-${d.data ? 'editar' : 'recorrente'}="${esc(d.id)}">
-    <span class="ic" style="--c:var(--c${i + 1})">${balao(i)}</span>
+    ${icone(i)}
     <span class="t"><span>${esc(nomeDe(d))}</span><small>${d.desc && comCategoria ? CATS[i].nome + ' · ' : ''}${dia}</small></span>
     <b>${eur(d.cent)}</b></button></li>`;
 };
 
-const balao = i => `<span class="balao" style="--i:${i}" aria-hidden="true"></span>`;
+// Pela ordem de CATS em logic.js.
+const DESENHOS = [
+  '<path d="M7 3v18M4 3v5q0 3 3 3t3-3V3M17 21V3q-4 2-4 10h4"/>',
+  '<rect x="5" y="4" width="14" height="14" rx="3"/><path d="M5 11h14M8 18v2M16 18v2M8.5 14.5h.01M15.5 14.5h.01"/>',
+  '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',
+  '<path d="M7 7h10q4 0 4 7t-5 1H8q-5 6-5-1t4-7zM8 10v3M6.500 11.500h3M16 11.500h.01"/>',
+  '<path d="M12 20Q3 14 3 8.500 3.500 4 7.500 4 10.500 4 12 7q1.500-3 4.500-3 4 0 4.500 4.500Q21 14 12 20z"/>',
+  '<path d="M5 8h14l1 12H4zM9 8V7a3 3 0 0 1 6 0v1"/>',
+  '<path d="m12 5 10 5-10 5L2 10zM6 12v5q6 4 12 0v-5"/>',
+  '<path stroke-width="3.5" d="M6 12h.01M12 12h.01M18 12h.01"/>',
+];
+const icone = i => `<span class="ic" style="--c:var(--c${i + 1})" aria-hidden="true"><svg class="i" viewBox="0 0 24 24">${DESENHOS[i]}</svg></span>`;
 
-const botaoNova = '<button class="principal" data-nova><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Adicionar despesa</button>';
-const semGastos = '<div class="vazio"><strong>Sem gastos neste mês</strong>O que registares aparece aqui.</div>';
-const vazio = semGastos + botaoNova;
+const semGastos = '<div class="vazio"><strong>Sem gastos neste mês</strong>Toca em + para registar uma despesa.</div>';
 
 function estadoOrcamento(total) {
   if (!orcamento) return '';
-  const acima = total > orcamento;
-  return `<div class="medidor ${acima ? 'mau' : 'bom'}"><i style="--v:${Math.min(1, total / orcamento)}"></i></div>
-    <p>${acima ? `${eur(total - orcamento)} acima do orçamento` : `Restam ${eur(orcamento - total)} de ${eur(orcamento)}`}</p>`;
+  return `<p${total > orcamento ? ' class="acima"' : ''}>${Math.round(total / orcamento * 100)}% do orçamento de ${eur(orcamento)}</p>`;
 }
 
-function textoPrevisao() {
-  if (mes !== mesAtual) return '';
-  const p = previsao(despesas, recorrentes, hoje());
-  return p === null ? '' : `<p>Previsão para o fim do mês: <b>${eur(p)}</b></p>`;
+// Uma fatia por categoria; com orçamento, o espaço vazio é o que ainda resta.
+function barraCategorias(total, grupos) {
+  if (!orcamento && !total) return '';
+  const fatias = [...grupos].sort((a, b) => b.cent - a.cent).map((g, i) => `<i style="--c:var(--c${g.cor});--v:${g.cent};--n:${i}"></i>`);
+  if (orcamento > total) fatias.push(`<i style="--c:transparent;--v:${orcamento - total}"></i>`);
+  return `<div class="barra-cats" aria-hidden="true">${fatias.join('')}</div>`;
+}
+
+function cartoes(total) {
+  const p = mes === mesAtual ? previsao(despesas, recorrentes, hoje()) : null;
+  const cartao = (nome, cent) => `<div><small>${nome}</small><strong>${eur(cent)}</strong></div>`;
+  const lista = (orcamento ? cartao(total > orcamento ? 'Acima do limite' : 'Restam', Math.abs(orcamento - total)) : '')
+    + (p === null ? '' : cartao('Previsão do mês', p));
+  return lista && `<div class="dupla">${lista}</div>`;
 }
 
 // Resultados da pesquisa em todos os meses ou, sem pesquisa, os gastos do mês por categoria.
@@ -122,7 +139,7 @@ function conteudoLista() {
   const { grupos } = resumo(despesas, mes);
   if (!grupos.length) return semGastos;
   return [...grupos].sort((a, b) => b.cent - a.cent).map(g =>
-    `<section class="card" style="--c:var(--c${g.cor})"><div class="cab"><span class="ponto"></span><span>${g.nome}</span><b>${eur(g.cent)}</b></div>
+    `<section class="card" style="--c:var(--c${g.cor})"><div class="cab">${icone(g.cor - 1)}<span>${g.nome}</span><b>${eur(g.cent)}</b></div>
     <ul>${g.itens.map(d => linha(d, false)).join('')}</ul></section>`).join('') + '<p class="nota">Toca numa despesa para a editar ou apagar.</p>';
 }
 
@@ -160,40 +177,35 @@ const ecras = {
   inicio({ total, doMes, grupos }) {
     // A lista está por ordem de registo; a ordenação é estável, por isso as mais recentes ficam primeiro.
     const ultimas = [...doMes].reverse().sort((a, b) => b.data.localeCompare(a.data)).slice(0, 3);
-    let soma = 0;
-    const brilho = grupos.map(g => `var(--c${g.cor}) ${(soma += g.cent) / total * 100}%`);
-    const topo = `<div id="total"${brilho.length > 1 ? ` style="--brilho:conic-gradient(${brilho})"` : ''}>${mes === mesAtual ? `<p class="maiuscula">${comoData(hoje()).toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>` : ''}<p>Total do mês</p><strong id="valorTotal">${eur(total)}</strong>${estadoOrcamento(total)}${textoPrevisao()}</div>
-      ${botaoNova}
+    const topo = `<div id="total">${mes === mesAtual ? `<p class="maiuscula">${comoData(hoje()).toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>` : ''}<p>${mes === mesAtual ? 'Gasto este mês' : 'Total do mês'}</p><strong id="valorTotal">${eur(total)}</strong>${barraCategorias(total, grupos)}${estadoOrcamento(total)}</div>
+      ${cartoes(total)}
       ${ultimas.length ? `<h2>Últimas despesas</h2><ul class="card">${ultimas.map(d => linha(d)).join('')}</ul>` : ''}
     `;
-    if (!despesas.length) return topo + '<div class="vazio"><strong>Ainda sem gastos</strong>Regista o primeiro: basta o valor e a categoria.</div>';
+    if (!despesas.length) return topo + '<div class="vazio"><strong>Ainda sem gastos</strong>Toca em + para registar o primeiro: basta o valor e a categoria.</div>';
     return `<div class="capa">${topo}<button id="descer" data-descer>Ver todos os meses<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></div>
       <div id="elevador"><section>${seccaoMeses()}</section></div>`;
   },
   lista() {
-    if (!despesas.length) return vazio;
-    return `${botaoNova}<input type="search" id="pesquisa" value="${esc(pesquisa)}" placeholder="Procurar em todos os meses" aria-label="Procurar despesas" enterkeyhint="search" autocomplete="off">
+    if (!despesas.length) return semGastos;
+    return `<input type="search" id="pesquisa" value="${esc(pesquisa)}" placeholder="Procurar em todos os meses" aria-label="Procurar despesas" enterkeyhint="search" autocomplete="off">
       <div id="resultados">${conteudoLista()}</div>`;
   },
   roda({ total, grupos }) {
-    if (!grupos.length) return vazio;
+    if (!grupos.length) return semGastos;
     let soma = 0;
     const ponto = (f, r) => [Math.sin(f * 2 * Math.PI) * r, -Math.cos(f * 2 * Math.PI) * r].map(n => n.toFixed(3)).join(' ');
     const fatias = grupos.map(g => {
       const a = soma / total, b = (soma += g.cent) / total;
       const attr = `class="f" data-cat="${g.id}" pathLength="1" style="stroke:var(--c${g.cor})"`;
       const folga = Math.min(.003, (b - a) / 4); // espaço entre fatias, sem fazer desaparecer as mais finas
-      const forma = grupos.length === 1 ? `<circle r="80" transform="rotate(-90)" ${attr}/>`
-        : `<path d="M${ponto(a + folga, 80)}A80 80 0 ${b - a > .5 ? 1 : 0} 1 ${ponto(b - folga, 80)}" ${attr}/>`;
-      const [x, y] = ponto((a + b) / 2, 80).split(' ');
-      const texto = b - a >= .06 ? `<text x="${x}" y="${y}"${[2, 3, 4, 5].includes(g.cor) ? ' class="escura"' : ''}>${g.pct}%</text>` : '';
-      return forma + texto;
+      return grupos.length === 1 ? `<circle r="88" transform="rotate(-90)" ${attr}/>`
+        : `<path d="M${ponto(a + folga, 88)}A88 88 0 ${b - a > .5 ? 1 : 0} 1 ${ponto(b - folga, 88)}" ${attr}/>`;
     }).join('');
     return `<div id="roda"><svg id="bolo" viewBox="-100 -100 200 200" role="img" aria-label="Gastos do mês por categoria; valores na lista abaixo">${fatias}</svg>
       <div id="centro"></div></div>
-      <ul class="card">${[...grupos].sort((a, b) => b.cent - a.cent).map(g =>
-        `<li><button class="linha" data-cat="${g.id}" style="--c:var(--c${g.cor})">
-        <span class="ponto"></span><span class="t">${g.nome}</span><span>${eur(g.cent)}</span><b class="pct">${g.pct || '<1'}%</b></button></li>`).join('')}</ul>`;
+      <ul class="card">${[...grupos].sort((a, b) => b.cent - a.cent).map((g, i) =>
+        `<li style="--n:${i + 1}"><button class="linha" data-cat="${g.id}" style="--c:var(--c${g.cor})">
+        ${icone(g.cor - 1)}<span class="t">${g.nome}<span class="prop"><i style="--v:${g.cent / total}"></i></span></span><span class="valorPct"><b>${eur(g.cent)}</b><small>${g.pct || '<1'}%</small></span></button></li>`).join('')}</ul>`;
   },
   ajustes: () => '', // o conteúdo está fixo em index.html
 };
@@ -215,16 +227,19 @@ function destacar() {
 // Os algarismos saltam para o ecrã um a um, da esquerda para a direita, enquanto o valor cresce de 0.
 const DURACAO = 500;
 function contar(el, ate) {
-  if (semMovimento.matches) return;
-  const final = eur(ate);
+  const final = eur(ate), virgula = final.indexOf(',');
+  const parado = `${final.slice(0, virgula)}<span class="cent">${final.slice(virgula)}</span>`;
+  el.setAttribute('role', 'img'); // para o VoiceOver ler o valor inteiro de uma vez
+  el.setAttribute('aria-label', final);
+  if (semMovimento.matches) { el.innerHTML = parado; return; }
   const nAlgarismos = final.replace(/\D/g, '').length;
-  el.innerHTML = [...final].map((c, i) => `<span class="salta" style="--i:${i / (final.length - 1)}">${c}</span>`).join('');
+  el.innerHTML = [...final].map((c, i) => `<span class="salta${i >= virgula ? ' cent' : ''}" style="--i:${i / (final.length - 1)}">${c}</span>`).join('');
   const algarismos = [...el.children].filter(s => /\d/.test(s.textContent));
   const inicio = performance.now();
   const passo = agora => {
     if (!el.isConnected) return;
     const t = Math.min(1, Math.max(0, agora - inicio) / DURACAO);
-    if (t === 1) { el.textContent = final; return; } // texto simples no fim, para o VoiceOver o ler inteiro
+    if (t === 1) { el.innerHTML = parado; return; }
     const valor = String(Math.round(ate * (1 - (1 - t) ** 3))).padStart(nAlgarismos, '0');
     algarismos.forEach((s, i) => { s.textContent = valor[i]; });
     requestAnimationFrame(passo);
@@ -279,8 +294,8 @@ function escolherDia(dia) {
   $('detalheDia').innerHTML = `<strong>Até ${data === hoje() ? 'hoje, ' : ''}${nomeDia}: ${valor}</strong><small>${doDia.length ? `+${eur(doDia.reduce((s, d) => s + d.cent, 0))} neste dia: ${esc(doDia.map(nomeDe).join(', '))}` : 'Sem gastos neste dia'}</small>`;
 }
 
-// lado: -1 ou 1 faz o conteúdo entrar da esquerda ou da direita; sem valor, não anima.
-function desenhar(lado = 0) {
+// lado: -1 ou 1 faz o conteúdo entrar da esquerda ou da direita, 0 só de baixo; sem valor, não anima.
+function desenhar(lado = null) {
   const { meses } = historico(despesas, mesAtual);
   const emAjustes = ecra === 'ajustes';
   $('nomeMes').textContent = emAjustes ? 'Ajustes' : nomeDoMes(mes);
@@ -292,7 +307,7 @@ function desenhar(lado = 0) {
   $('ecra').classList.remove('entra');
   $('ecra').innerHTML = ecras[ecra](r);
   destacar();
-  if (lado) {
+  if (lado !== null) {
     $('ecra').style.setProperty('--lado', lado);
     void $('ecra').offsetWidth; // obriga o browser a recomeçar a animação
     $('ecra').classList.add('entra');
@@ -323,7 +338,7 @@ function avisar(texto, anular) {
 
 /* ---------- formulário ---------- */
 $('cats').insertAdjacentHTML('beforeend', CATS.map((c, i) =>
-  `<label style="--c:var(--c${i + 1})"><input type="radio" name="cat" value="${c.id}">${balao(i)}${c.nome}</label>`).join(''));
+  `<label style="--c:var(--c${i + 1})"><input type="radio" name="cat" value="${c.id}">${icone(i)}${c.nome}</label>`).join(''));
 
 // d: despesa a editar; r: recorrente a editar; repetir: abrir já com a repetição ligada.
 function abrir({ d = null, r = null, repetir = false } = {}) {
@@ -371,7 +386,10 @@ $('form').addEventListener('submit', e => {
   if (recAEditar || $('repetir').checked) return guardarRecorrente(nova);
   const mesAntes = mes;
   if (nova.data.slice(0, 7) !== mes) mudarPara(nova.data.slice(0, 7));
-  if (guardar(trocar(despesas, nova))) $('dlg').close();
+  if (guardar(trocar(despesas, nova))) {
+    $('dlg').close();
+    if (ecra === 'ajustes') avisar('Despesa guardada'); // aqui a despesa nova não se vê
+  }
   else mudarPara(mesAntes);
 });
 
@@ -414,11 +432,12 @@ function abrirEcra(novo) {
 document.querySelector('nav').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.ecra === ecra) scrollTo({ top: 0, behavior: 'smooth' });
+  if (b.id === 'nova') abrir();
+  else if (b.dataset.ecra === ecra) scrollTo({ top: 0, behavior: 'smooth' });
   else abrirEcra(b.dataset.ecra);
 });
 $('ecra').addEventListener('click', e => {
-  const alvo = e.target.closest('[data-nova],[data-editar],[data-cat],[data-barra],[data-ver],[data-orcamento],[data-descer]');
+  const alvo = e.target.closest('[data-editar],[data-cat],[data-barra],[data-ver],[data-orcamento],[data-descer]');
   if (!alvo) return;
   if (alvo.dataset.barra) { mesNoGrafico = alvo.dataset.barra; diaNoGrafico = null; detalharMes(); }
   else if (alvo.dataset.ver) { mudarPara(alvo.dataset.ver); abrirEcra('lista'); }
@@ -428,7 +447,7 @@ $('ecra').addEventListener('click', e => {
   else if (alvo.dataset.cat) {
     escolhida = escolhida === alvo.dataset.cat ? null : alvo.dataset.cat;
     destacar();
-  } else abrir();
+  }
 });
 $('ecra').addEventListener('input', e => {
   if (e.target.id !== 'pesquisa') return;
@@ -577,6 +596,6 @@ function acompanharData() {
 document.addEventListener('visibilitychange', acompanharData);
 setInterval(acompanharData, 60000);
 $('instalar').hidden = navigator.standalone !== false; // só existe no iOS; false = aberto no Safari
-desenhar();
+desenhar(0);
 lancarEmAtraso();
 navigator.serviceWorker?.register('sw.js');

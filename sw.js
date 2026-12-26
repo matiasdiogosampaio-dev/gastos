@@ -1,10 +1,11 @@
 // Guarda a app no telemóvel para abrir sem internet.
 // Mudar o número sempre que algum ficheiro mudar, senão o iPhone fica com a versão antiga.
-const CACHE = 'gastos-v12';
+const CACHE = 'gastos-v13';
 const FICHEIROS = ['./', 'app.js', 'logic.js', 'manifest.webmanifest', 'icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(
-  caches.open(CACHE).then(c => c.addAll(FICHEIROS.map(f => new Request(f, { cache: 'reload' }))))));
+  caches.open(CACHE).then(c => c.addAll(FICHEIROS.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()))); // a versão nova entra logo, sem esperar que se fechem todas as janelas
 
 // Só apaga caches desta app: no GitHub Pages o domínio é partilhado com outros projetos.
 self.addEventListener('activate', e => e.waitUntil(
